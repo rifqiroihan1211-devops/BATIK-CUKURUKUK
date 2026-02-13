@@ -1,0 +1,211 @@
+<?php
+require_once 'auth.php';
+
+$success = '';
+$error = '';
+
+// Handle Delete
+if(isset($_GET['delete'])) {
+    $id = (int)$_GET['delete'];
+    if($conn->query("DELETE FROM products WHERE id = $id")) {
+        $success = 'Produk berhasil dihapus!';
+    }
+}
+
+// Handle Add/Edit
+if($_SERVER['REQUEST_METHOD'] == 'POST') {
+    $id = isset($_POST['id']) ? (int)$_POST['id'] : 0;
+    $category_id = (int)$_POST['category_id'];
+    $nama_produk = $conn->real_escape_string($_POST['nama_produk']);
+    $deskripsi = $conn->real_escape_string($_POST['deskripsi']);
+    $harga = (float)$_POST['harga'];
+    $stok = (int)$_POST['stok'];
+    $is_promo = isset($_POST['is_promo']) ? 1 : 0;
+    $harga_promo = $is_promo ? (float)$_POST['harga_promo'] : NULL;
+    
+    if($id > 0) {
+        // Update
+        $query = "UPDATE products SET category_id=$category_id, nama_produk='$nama_produk', 
+                  deskripsi='$deskripsi', harga=$harga, stok=$stok, is_promo=$is_promo, 
+                  harga_promo=" . ($harga_promo ? $harga_promo : 'NULL') . " WHERE id=$id";
+    } else {
+        // Insert
+        $query = "INSERT INTO products (category_id, nama_produk, deskripsi, harga, stok, is_promo, harga_promo) 
+                  VALUES ($category_id, '$nama_produk', '$deskripsi', $harga, $stok, $is_promo, " . ($harga_promo ? $harga_promo : 'NULL') . ")";
+    }
+    
+    if($conn->query($query)) {
+        $success = $id > 0 ? 'Produk berhasil diupdate!' : 'Produk berhasil ditambahkan!';
+    } else {
+        $error = 'Gagal menyimpan produk!';
+    }
+}
+
+// Get products
+$products = $conn->query("SELECT p.*, c.nama_kategori FROM products p 
+    LEFT JOIN categories c ON p.category_id = c.id 
+    ORDER BY p.id DESC");
+
+// Get categories for form
+$categories = $conn->query("SELECT * FROM categories ORDER BY nama_kategori");
+
+// Get product for edit
+$edit_product = null;
+if(isset($_GET['edit'])) {
+    $edit_id = (int)$_GET['edit'];
+    $edit_product = $conn->query("SELECT * FROM products WHERE id = $edit_id")->fetch_assoc();
+}
+?>
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kelola Produk - <?php echo SITE_NAME; ?></title>
+    <link rel="stylesheet" href="admin-style.css">
+</head>
+<body>
+    <?php include 'sidebar.php'; ?>
+    
+    <main class="main-content">
+        <div class="top-bar">
+            <h1>📦 Kelola Produk</h1>
+            <button onclick="showModal()" class="btn btn-primary">+ Tambah Produk</button>
+        </div>
+        
+        <?php if($success): ?>
+        <div class="alert alert-success"><?php echo $success; ?></div>
+        <?php endif; ?>
+        
+        <?php if($error): ?>
+        <div class="alert alert-danger"><?php echo $error; ?></div>
+        <?php endif; ?>
+        
+        <div class="table-container">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Nama Produk</th>
+                        <th>Kategori</th>
+                        <th>Harga</th>
+                        <th>Stok</th>
+                        <th>Promo</th>
+                        <th>Aksi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php while($p = $products->fetch_assoc()): ?>
+                    <tr>
+                        <td><?php echo $p['id']; ?></td>
+                        <td><?php echo htmlspecialchars($p['nama_produk']); ?></td>
+                        <td><?php echo htmlspecialchars($p['nama_kategori']); ?></td>
+                        <td>Rp <?php echo number_format($p['harga'], 0, ',', '.'); ?></td>
+                        <td><?php echo $p['stok']; ?></td>
+                        <td>
+                            <?php if($p['is_promo']): ?>
+                            <span class="badge badge-success">Ya - Rp <?php echo number_format($p['harga_promo'], 0, ',', '.'); ?></span>
+                            <?php else: ?>
+                            <span class="badge">Tidak</span>
+                            <?php endif; ?>
+                        </td>
+                        <td>
+                            <a href="?edit=<?php echo $p['id']; ?>" class="btn-small btn-primary">Edit</a>
+                            <a href="?delete=<?php echo $p['id']; ?>" class="btn-small btn-danger" 
+                               onclick="return confirm('Yakin hapus produk ini?')">Hapus</a>
+                        </td>
+                    </tr>
+                    <?php endwhile; ?>
+                </tbody>
+            </table>
+        </div>
+    </main>
+    
+    <!-- Modal Form -->
+    <div id="productModal" class="modal" style="display: <?php echo $edit_product ? 'flex' : 'none'; ?>">
+        <div class="modal-content">
+            <span class="close" onclick="closeModal()">&times;</span>
+            <h2><?php echo $edit_product ? 'Edit' : 'Tambah'; ?> Produk</h2>
+            
+            <form method="POST">
+                <?php if($edit_product): ?>
+                <input type="hidden" name="id" value="<?php echo $edit_product['id']; ?>">
+                <?php endif; ?>
+                
+                <div class="form-group">
+                    <label>Nama Produk *</label>
+                    <input type="text" name="nama_produk" value="<?php echo $edit_product['nama_produk'] ?? ''; ?>" required>
+                </div>
+                
+                <div class="form-group">
+                    <label>Kategori *</label>
+                    <select name="category_id" required>
+                        <option value="">Pilih Kategori</option>
+                        <?php 
+                        $categories->data_seek(0);
+                        while($cat = $categories->fetch_assoc()): 
+                        ?>
+                        <option value="<?php echo $cat['id']; ?>" 
+                            <?php echo ($edit_product && $edit_product['category_id'] == $cat['id']) ? 'selected' : ''; ?>>
+                            <?php echo htmlspecialchars($cat['nama_kategori']); ?>
+                        </option>
+                        <?php endwhile; ?>
+                    </select>
+                </div>
+                
+                <div class="form-group">
+                    <label>Deskripsi</label>
+                    <textarea name="deskripsi" rows="3"><?php echo $edit_product['deskripsi'] ?? ''; ?></textarea>
+                </div>
+                
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Harga Normal *</label>
+                        <input type="number" name="harga" value="<?php echo $edit_product['harga'] ?? ''; ?>" required>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Stok *</label>
+                        <input type="number" name="stok" value="<?php echo $edit_product['stok'] ?? ''; ?>" required>
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" name="is_promo" id="isPromo" 
+                            <?php echo ($edit_product && $edit_product['is_promo']) ? 'checked' : ''; ?>
+                            onchange="togglePromo()">
+                        Aktifkan Promo
+                    </label>
+                </div>
+                
+                <div class="form-group" id="promoPrice" style="display: <?php echo ($edit_product && $edit_product['is_promo']) ? 'block' : 'none'; ?>">
+                    <label>Harga Promo</label>
+                    <input type="number" name="harga_promo" value="<?php echo $edit_product['harga_promo'] ?? ''; ?>">
+                </div>
+                
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary">Simpan</button>
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    
+    <script>
+        function showModal() {
+            document.getElementById('productModal').style.display = 'flex';
+        }
+        
+        function closeModal() {
+            window.location.href = 'products.php';
+        }
+        
+        function togglePromo() {
+            const promoPrice = document.getElementById('promoPrice');
+            const isPromo = document.getElementById('isPromo').checked;
+            promoPrice.style.display = isPromo ? 'block' : 'none';
+        }
+    </script>
+</body>
+</html>
